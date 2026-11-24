@@ -1,7 +1,6 @@
 import 'dart:async';
-
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
-
 import '../models/chat.dart';
 import '../models/contact.dart';
 import 'auth_service.dart';
@@ -83,7 +82,8 @@ class ChatService extends ChangeNotifier {
         userId: recipient,
         type: AppNotificationType.message,
         title: 'New message from $senderName',
-        body: 'About "${convo.itemTitle}": ${item.message.text}',
+        body: 'About "${convo.itemTitle}": '
+            '${item.message.text.trim().isNotEmpty ? item.message.text : 'Sent you a photo.'}',
         targetId: convo.id,
       );
 
@@ -280,24 +280,40 @@ class ChatService extends ChangeNotifier {
 
   /// Sends [text] from [senderId]. If the device is offline, saves locally
   /// into the offline queue to be sent automatically upon reconnection.
-  bool send(String conversationId, String senderId, String text) {
+
+  bool send(
+      String conversationId,
+      String senderId,
+      String text, {
+        Uint8List? imageBytes,
+      }) {
     final convo = _byId(conversationId);
-    if (convo == null || !convo.includes(senderId) || text.trim().isEmpty) {
+    final trimmedText = text.trim();
+
+    if (convo == null ||
+        !convo.includes(senderId) ||
+        (trimmedText.isEmpty && imageBytes == null)) {
       return false;
     }
+
     final recipient = convo.otherParty(senderId);
+
     // Blocking stops contact in both directions.
     if (isBlockedBetween(senderId, recipient)) return false;
 
     final now = DateTime.now();
     final offline = !_isDeviceOnline;
+
     final msg = ChatMessage(
       id: 'm_${now.microsecondsSinceEpoch}',
       senderId: senderId,
-      text: text.trim(),
+      text: trimmedText,
+      imageBytes: imageBytes,
       isQueued: offline,
       deliveredAt:
-      (!offline && PresenceService.instance.isOnline(recipient)) ? now : null,
+      (!offline && PresenceService.instance.isOnline(recipient))
+          ? now
+          : null,
     );
 
     convo.messages.add(msg);
@@ -319,14 +335,52 @@ class ChatService extends ChangeNotifier {
 
     // Notify the recipient so they see it in their bell + message badge.
     final senderName = AuthService.instance.nameForUid(senderId);
+    final notificationText =
+    trimmedText.isNotEmpty ? trimmedText : 'Sent you a photo.';
+
     NotificationService.instance.push(
       userId: recipient,
       type: AppNotificationType.message,
       title: 'New message from $senderName',
-      body: 'About "${convo.itemTitle}": ${text.trim()}',
+      body: 'About "${convo.itemTitle}": $notificationText',
       targetId: convo.id,
     );
+
     notifyListeners();
+    return true;
+  }
+
+  /// Edits an existing message. Only its original sender may edit it.
+  /// The original sentAt and delivery/read timestamps are preserved.
+  bool editMessage(
+      String conversationId,
+      String messageId,
+      String requesterUid,
+      String newText,
+      ) {
+    final convo = _byId(conversationId);
+    final trimmedText = newText.trim();
+
+    if (convo == null ||
+        !convo.includes(requesterUid) ||
+        trimmedText.isEmpty) {
+      return false;
+    }
+
+    final message = _messageById(convo, messageId);
+    if (message == null ||
+        message.senderId != requesterUid ||
+        message.deletedForEveryone ||
+        message.deletedFor.contains(requesterUid) ||
+        message.text == trimmedText) {
+      return false;
+    }
+
+    message.text = trimmedText;
+    message.isEdited = true;
+    message.editedAt = DateTime.now();
+
+    _publishMessages(convo);
     return true;
   }
 

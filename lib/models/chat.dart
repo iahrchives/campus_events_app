@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Delivery lifecycle of a direct message, from the sender's perspective.
 enum MessageDeliveryState { queued, sent, delivered, read }
 
@@ -5,13 +7,14 @@ enum MessageDeliveryState { queued, sent, delivered, read }
 class ChatMessage {
   final String id;
   final String senderId;
-  final String text;
+  String text;
   final DateTime sentAt;
+  final Uint8List? imageBytes;
   final Map<String, String> reactions;
   final Set<String> deletedFor;
   bool deletedForEveryone;
 
-  /// PBI-8: True while saved locally on the device awaiting internet return.
+  /// True while saved locally on the device awaiting internet return.
   bool isQueued;
 
   /// When the recipient's device received the message (null until delivered).
@@ -19,6 +22,12 @@ class ChatMessage {
 
   /// When the recipient opened the message (null until read).
   DateTime? readAt;
+
+  /// Whether the sender has edited this message after sending it.
+  bool isEdited;
+
+  /// When the message was last edited.
+  DateTime? editedAt;
 
   ChatMessage({
     required this.id,
@@ -30,7 +39,10 @@ class ChatMessage {
     this.deletedForEveryone = false,
     this.isQueued = false,
     this.deliveredAt,
+    this.imageBytes,
     this.readAt,
+    this.isEdited = false,
+    this.editedAt,
   })  : sentAt = sentAt ?? DateTime.now(),
         reactions = reactions ?? <String, String>{},
         deletedFor = deletedFor ?? <String>{};
@@ -45,7 +57,7 @@ class ChatMessage {
 }
 
 /// A private 1-on-1 conversation about a marketplace listing. Only the two
-/// [participantIds] (buyer + seller) take part.
+/// participants (buyer + seller) take part.
 class Conversation {
   final String id;
   final String itemId;

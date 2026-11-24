@@ -45,6 +45,16 @@ class ItemService {
   List<MarketItem> byType(PostType type) =>
       _items.where((i) => i.postType == type && _canSee(i)).toList();
 
+  MarketItem? byId(String itemId) {
+    for (final item in _items) {
+      if (item.itemID == itemId && _canSee(item)) {
+        return item;
+      }
+    }
+
+    return null;
+  }
+
   Future<void> addItem(MarketItem item) async {
     await Future.delayed(const Duration(milliseconds: 400));
     _items.insert(0, item);
