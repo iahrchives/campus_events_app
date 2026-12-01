@@ -324,6 +324,7 @@ class ChatService extends ChangeNotifier {
       String senderId,
       String text, {
         Uint8List? imageBytes,
+        ChatMessage? replyToMessage,
       }) {
     final convo = _byId(conversationId);
     final trimmedText = text.trim();
@@ -347,6 +348,8 @@ class ChatService extends ChangeNotifier {
       senderId: senderId,
       text: trimmedText,
       imageBytes: imageBytes,
+      replyToMessageId: replyToMessage?.id,
+      replyToMessage: replyToMessage,
       isQueued: offline,
       deliveredAt:
       (!offline && PresenceService.instance.isOnline(recipient)) ? now : null,

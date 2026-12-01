@@ -33,6 +33,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
+  ChatMessage? _replyingTo;
 
   Timer? _cooldownTimer;
   int _cooldownRemaining = 0;
@@ -145,6 +146,7 @@ class _ChatScreenState extends State<ChatScreen> {
       widget.conversation.id,
       currentUid,
       text,
+      replyToMessage: _replyingTo,
     );
 
     if (!sent) return;
@@ -152,6 +154,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (textToSend == null) {
       _controller.clear();
     }
+
+    setState(() {
+      _replyingTo = null;
+    });
 
     _scrollToBottom();
     _startCooldown();
@@ -215,6 +221,7 @@ class _ChatScreenState extends State<ChatScreen> {
         currentUid,
         '',
         imageBytes: imageBytes,
+        replyToMessage: _replyingTo,
       );
 
       if (!sent) {
@@ -225,6 +232,9 @@ class _ChatScreenState extends State<ChatScreen> {
         );
         return;
       }
+      setState(() {
+        _replyingTo = null;
+      });
 
       _scrollToBottom();
       _startCooldown();
@@ -569,6 +579,11 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.reply_rounded),
+              title: const Text('Reply'),
+              onTap: () => Navigator.pop(sheetContext, 'reply'),
+            ),
             if (isMe)
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
@@ -606,6 +621,13 @@ class _ChatScreenState extends State<ChatScreen> {
     );
 
     if (!mounted || action == null) return;
+
+    if (action == 'reply') {
+      setState(() {
+        _replyingTo = message;
+      });
+      return;
+    }
 
     final uid = AuthService.instance.currentUser?.uid ?? '';
     if (uid.isEmpty) return;
@@ -944,6 +966,60 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _buildQuotedReply(ChatMessage original, bool isMe) {
+    final currentUid = AuthService.instance.currentUser?.uid ?? '';
+
+    final senderName = original.senderId == currentUid
+        ? 'You'
+        : AuthService.instance.nameForUid(original.senderId);
+
+    final previewText = original.deletedForEveryone
+        ? 'Message unavailable'
+        : original.text.trim().isNotEmpty
+        ? original.text
+        : '📷 Photo';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: isMe
+            ? Colors.white.withValues(alpha: 0.15)
+            : AppColors.neutralLight,
+        borderRadius: BorderRadius.circular(8),
+        border: Border(
+          left: BorderSide(
+            color: isMe ? Colors.white70 : AppColors.primary,
+            width: 3,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            senderName,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: isMe ? Colors.white : AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            previewText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: isMe ? Colors.white70 : AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMessageItem(
       ChatMessage message,
       String currentUid,
@@ -998,6 +1074,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (message.replyToMessage != null)
+                    _buildQuotedReply(message.replyToMessage!, isMe),
+
+                  if (message.replyToMessage != null &&
+                      (message.imageBytes != null || message.text.trim().isNotEmpty))
+                    const SizedBox(height: 4),
                   if (message.imageBytes != null)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
@@ -1069,6 +1151,90 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildReplyPreview() {
+    final message = _replyingTo;
+
+    if (message == null) {
+      return const SizedBox.shrink();
+    }
+
+    final currentUid = AuthService.instance.currentUser?.uid ?? '';
+    final senderName = message.senderId == currentUid
+        ? 'You'
+        : AuthService.instance.nameForUid(message.senderId);
+
+    final previewText = message.text.trim().isNotEmpty
+        ? message.text
+        : '📷 Photo';
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.neutralLight,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(
+          left: BorderSide(
+            color: AppColors.primary,
+            width: 4,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          if (message.imageBytes != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.memory(
+                message.imageBytes!,
+                width: 42,
+                height: 42,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Replying to $senderName',
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  previewText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Cancel reply',
+            visualDensity: VisualDensity.compact,
+            onPressed: () {
+              setState(() {
+                _replyingTo = null;
+              });
+            },
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
       ),
     );
   }
@@ -1453,7 +1619,14 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               child: SafeArea(
                 top: false,
-                child: Row(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                    // Reply preview.
+                    _buildReplyPreview(),
+
+                // Message input row.
+                Row(
                   children: [
                     // Image attachment button.
                     IconButton(
@@ -1493,6 +1666,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                     const SizedBox(width: 8),
 
+                    // Send button.
                     IconButton(
                       tooltip: _cooldownRemaining > 0
                           ? 'Please wait ${_cooldownRemaining}s'
@@ -1513,6 +1687,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       onPressed: _cooldownRemaining > 0
                           ? null
                           : () => _sendMessage(),
+                        ),
+                      ],
                     ),
                   ],
                 ),

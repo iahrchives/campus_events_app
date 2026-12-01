@@ -12,6 +12,8 @@ class ChatMessage {
   final Uint8List? imageBytes;
   final Map<String, String> reactions;
   final Set<String> deletedFor;
+  final String? replyToMessageId;
+  final ChatMessage? replyToMessage;
   bool deletedForEveryone;
 
   /// True while saved locally on the device awaiting internet return.
@@ -53,6 +55,8 @@ class ChatMessage {
     this.editedAt,
     this.contextItemId,
     this.contextItemTitle,
+    this.replyToMessageId,
+    this.replyToMessage,
   })  : sentAt = sentAt ?? DateTime.now(),
         reactions = reactions ?? <String, String>{},
         deletedFor = deletedFor ?? <String>{};
