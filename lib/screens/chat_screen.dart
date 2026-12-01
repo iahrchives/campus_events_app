@@ -1,15 +1,14 @@
-﻿
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../models/item.dart';
 import '../models/chat.dart';
-import '../services/item_service.dart';
+import '../models/item.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
+import '../services/item_service.dart';
 import '../services/presence_service.dart';
 import '../theme/theme.dart';
 import '../widgets/contact_actions.dart';
@@ -38,14 +37,31 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _cooldownTimer;
   int _cooldownRemaining = 0;
 
-  // PBI-3: Quick-Reply Canned Response Templates
-  final List<String> _quickReplies = [
+  static const List<String> _marketplaceQuickReplies = [
     'Is this still available?',
     'I am at the meetup spot',
     'Can we negotiate the price?',
     'What time are you available?',
     'Thank you!',
   ];
+
+  static const List<String> _lostAndFoundQuickReplies = [
+    "Hi! I think that's mine.",
+    'Where can we meet on campus to claim it?',
+    'I can describe specific details to verify.',
+    'What time are you available on campus?',
+    'Thank you for finding and posting this!',
+  ];
+
+  /// Returns context-specific quick replies depending on whether the active
+  /// listing is a Marketplace item or a Lost & Found item.
+  List<String> get _activeQuickReplies {
+    final item = ItemService.instance.byId(widget.conversation.itemId);
+    if (item != null && item.postType != PostType.marketplace) {
+      return _lostAndFoundQuickReplies;
+    }
+    return _marketplaceQuickReplies;
+  }
 
   @override
   void initState() {
@@ -81,7 +97,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
     final hasUnreadIncoming = convo.messages.any(
           (m) =>
-      m.senderId != uid &&
+      !m.isContextHeader &&
+          m.senderId != uid &&
           m.readAt == null &&
           !m.deletedForEveryone &&
           !m.deletedFor.contains(uid),
@@ -309,8 +326,13 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {});
   }
 
-  // PBI-3: Quick Reply Bar
+  // Context-aware Quick Reply Bar (Marketplace vs Lost & Found)
   Widget _buildQuickReplyBar() {
+    final item = ItemService.instance.byId(widget.conversation.itemId);
+    final isLostAndFound =
+        item != null && item.postType != PostType.marketplace;
+    final replies = _activeQuickReplies;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -335,7 +357,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               const SizedBox(width: 4),
               Text(
-                'QUICK REPLIES',
+                isLostAndFound
+                    ? 'LOST & FOUND QUICK REPLIES'
+                    : 'MARKETPLACE QUICK REPLIES',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -346,7 +370,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          for (final replyText in _quickReplies)
+          for (final replyText in replies)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: InkWell(
@@ -649,8 +673,7 @@ class _ChatScreenState extends State<ChatScreen> {
             spacing: 5,
             runSpacing: 4,
             children: counts.entries.map((entry) {
-              final selected =
-                  message.reactions[currentUid] == entry.key;
+              final selected = message.reactions[currentUid] == entry.key;
 
               return InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -818,11 +841,118 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// Inline item-topic card rendered directly in the thread whenever the
+  /// conversation starts or switches to another listing.
+  Widget _buildInlineItemContextCard(ChatMessage message) {
+    final itemId = message.contextItemId ?? '';
+    final item = ItemService.instance.byId(itemId);
+    final imageUrl = item?.imageURL;
+    final uri = imageUrl == null ? null : Uri.tryParse(imageUrl);
+    final hasNetworkImage =
+        uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    final isMarketplace = item?.postType == PostType.marketplace;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.25),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: hasNetworkImage
+                  ? Image.network(
+                imageUrl!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                const Icon(Icons.image_outlined),
+              )
+                  : Container(
+                color: AppColors.neutralLight,
+                child: Icon(
+                  isMarketplace
+                      ? Icons.shopping_bag_outlined
+                      : Icons.help_outline_rounded,
+                  color: AppColors.primary,
+                  size: 24,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isMarketplace
+                      ? 'MARKETPLACE INQUIRY'
+                      : 'LOST & FOUND INQUIRY',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item?.title ?? message.contextItemTitle ?? message.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (item != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    isMarketplace
+                        ? '₱${item.price?.toStringAsFixed(2) ?? '—'}'
+                        : item.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMessageItem(
       ChatMessage message,
       String currentUid,
       String otherUid,
       ) {
+    if (message.isContextHeader) {
+      return _buildInlineItemContextCard(message);
+    }
+
     final isMe = message.senderId == currentUid;
 
     if (message.deletedForEveryone ||
@@ -1263,8 +1393,10 @@ class _ChatScreenState extends State<ChatScreen> {
               initialData: convo.messages,
               builder: (context, snapshot) {
                 final messages = snapshot.data ?? const [];
+                final hasRealMessages =
+                messages.any((m) => !m.isContextHeader);
 
-                if (messages.isEmpty) {
+                if (!hasRealMessages) {
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -1302,7 +1434,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
 
           if (!isBlocked) ...[
-            // PBI-3: Quick-Reply Bar.
+            // Context-aware Quick-Reply Bar.
             _buildQuickReplyBar(),
 
             // Input field bar.

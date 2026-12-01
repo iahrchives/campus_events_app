@@ -68,6 +68,17 @@ class ItemService {
     _emit();
   }
 
+  /// Updates the lifecycle status ([ItemStatus.active], [ItemStatus.sold],
+  /// or [ItemStatus.claimed]) of an existing listing.
+  Future<void> updateStatus(String itemID, ItemStatus newStatus) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final i = _items.indexWhere((e) => e.itemID == itemID);
+    if (i != -1) {
+      _items[i] = _items[i].copyWith(status: newStatus);
+      _emit();
+    }
+  }
+
   Future<void> deleteItem(String itemID) async {
     await Future.delayed(const Duration(milliseconds: 300));
     _items.removeWhere((e) => e.itemID == itemID);

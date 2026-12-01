@@ -13,6 +13,19 @@ extension PostTypeX on PostType {
       v == 'lost_found' ? PostType.lostFound : PostType.marketplace;
 }
 
+/// Lifecycle status of a listing.
+enum ItemStatus { active, sold, claimed }
+
+extension ItemStatusX on ItemStatus {
+  String get value => name;
+
+  static ItemStatus fromValue(String? v) {
+    if (v == 'sold') return ItemStatus.sold;
+    if (v == 'claimed') return ItemStatus.claimed;
+    return ItemStatus.active;
+  }
+}
+
 /// Category tag for listings (food, materials, devices, technology, …).
 enum ItemCategory {
   food,
@@ -73,8 +86,8 @@ extension ItemCategoryX on ItemCategory {
 
   static ItemCategory fromValue(String? v) => ItemCategory.values.firstWhere(
         (c) => c.name == v,
-        orElse: () => ItemCategory.other,
-      );
+    orElse: () => ItemCategory.other,
+  );
 }
 
 class MarketItem {
@@ -100,6 +113,9 @@ class MarketItem {
   /// What kind of item this is (for filtering on the boards).
   final ItemCategory category;
 
+  /// Whether the listing is still active, sold, or claimed.
+  final ItemStatus status;
+
   const MarketItem({
     required this.itemID,
     required this.title,
@@ -110,8 +126,13 @@ class MarketItem {
     List<String>? images,
     List<String>? videos,
     this.category = ItemCategory.other,
+    this.status = ItemStatus.active,
   })  : images = images ?? const [],
         videos = videos ?? const [];
+
+  bool get isResolved => status != ItemStatus.active;
+  bool get isSold => status == ItemStatus.sold;
+  bool get isClaimed => status == ItemStatus.claimed;
 
   /// Cover image used by cards / previews (first photo if any).
   String? get imageURL => images.isNotEmpty ? images.first : null;
@@ -126,6 +147,7 @@ class MarketItem {
     List<String>? images,
     List<String>? videos,
     ItemCategory? category,
+    ItemStatus? status,
   }) =>
       MarketItem(
         itemID: itemID,
@@ -137,30 +159,33 @@ class MarketItem {
         images: images ?? this.images,
         videos: videos ?? this.videos,
         category: category ?? this.category,
+        status: status ?? this.status,
       );
 
   Map<String, dynamic> toMap() => {
-        'itemID': itemID,
-        'title': title,
-        'description': description,
-        'price': price,
-        'postType': postType.value,
-        'posterID': posterID,
-        'images': images,
-        'videos': videos,
-        'category': category.value,
-      };
+    'itemID': itemID,
+    'title': title,
+    'description': description,
+    'price': price,
+    'postType': postType.value,
+    'posterID': posterID,
+    'images': images,
+    'videos': videos,
+    'category': category.value,
+    'status': status.value,
+  };
 
   factory MarketItem.fromMap(String id, Map<String, dynamic> map) => MarketItem(
-        itemID: id,
-        title: map['title'] as String? ?? '',
-        description: map['description'] as String? ?? '',
-        price: (map['price'] as num?)?.toDouble(),
-        postType: PostTypeX.fromValue(map['postType'] as String? ?? 'marketplace'),
-        posterID: map['posterID'] as String? ?? '',
-        images: (map['images'] as List?)?.cast<String>() ??
-            (map['imageURL'] != null ? [map['imageURL'] as String] : const []),
-        videos: (map['videos'] as List?)?.cast<String>() ?? const [],
-        category: ItemCategoryX.fromValue(map['category'] as String?),
-      );
+    itemID: id,
+    title: map['title'] as String? ?? '',
+    description: map['description'] as String? ?? '',
+    price: (map['price'] as num?)?.toDouble(),
+    postType: PostTypeX.fromValue(map['postType'] as String? ?? 'marketplace'),
+    posterID: map['posterID'] as String? ?? '',
+    images: (map['images'] as List?)?.cast<String>() ??
+        (map['imageURL'] != null ? [map['imageURL'] as String] : const []),
+    videos: (map['videos'] as List?)?.cast<String>() ?? const [],
+    category: ItemCategoryX.fromValue(map['category'] as String?),
+    status: ItemStatusX.fromValue(map['status'] as String?),
+  );
 }

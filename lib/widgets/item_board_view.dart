@@ -27,9 +27,12 @@ class _ItemBoardViewState extends State<ItemBoardView> {
   /// When true, only show listings posted by the current user.
   bool _mineOnly = false;
 
+  /// When true, hide items already marked as Sold or Claimed.
+  bool _hideResolved = false;
+
   /// Active category filters (marketplace only). All selected = no filtering.
   final Set<ItemCategory> _activeCategories =
-      ItemCategory.values.toSet();
+  ItemCategory.values.toSet();
 
   bool get _filtersActive =>
       _activeCategories.length != ItemCategory.values.length;
@@ -61,7 +64,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                       const Spacer(),
                       TextButton(
                         onPressed: () => setSheet(() =>
-                            temp..clear()..addAll(ItemCategory.values)),
+                        temp..clear()..addAll(ItemCategory.values)),
                         child: const Text('Select all'),
                       ),
                     ],
@@ -96,7 +99,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                         ),
                         selectedColor: AppColors.primary,
                         backgroundColor:
-                            AppColors.surfaceTint.withValues(alpha: 0.5),
+                        AppColors.surfaceTint.withValues(alpha: 0.5),
                         showCheckmark: false,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -135,6 +138,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
     final isMarket = widget.type == PostType.marketplace;
     final myId = AuthService.instance.currentUser?.uid ?? '';
     final mineLabel = isMarket ? 'My Items' : 'My Reports';
+    final hideLabel = isMarket ? 'Available Only' : 'Unclaimed Only';
     return Scaffold(
       backgroundColor: AppColors.neutralLight,
       appBar: AppBar(title: Text(widget.title)),
@@ -161,7 +165,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                     decoration: const InputDecoration(
                       hintText: 'Search...',
                       prefixIcon:
-                          Icon(Icons.search, color: AppColors.secondary),
+                      Icon(Icons.search, color: AppColors.secondary),
                     ),
                   ),
                 ),
@@ -200,21 +204,33 @@ class _ItemBoardViewState extends State<ItemBoardView> {
               ],
             ),
           ),
-          // "My Items" panel toggle — flips the board to the user's own posts.
+          // Scope & status filter chips.
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
-                  _scopeChip(label: 'All', selected: !_mineOnly,
-                      onTap: () => setState(() => _mineOnly = false)),
                   _scopeChip(
-                      label: mineLabel,
-                      icon: Icons.person_outline,
-                      selected: _mineOnly,
-                      onTap: () => setState(() => _mineOnly = true)),
+                    label: 'All',
+                    selected: !_mineOnly,
+                    onTap: () => setState(() => _mineOnly = false),
+                  ),
+                  _scopeChip(
+                    label: mineLabel,
+                    icon: Icons.person_outline,
+                    selected: _mineOnly,
+                    onTap: () => setState(() => _mineOnly = true),
+                  ),
+                  _scopeChip(
+                    label: hideLabel,
+                    icon: Icons.check_circle_outline,
+                    selected: _hideResolved,
+                    onTap: () =>
+                        setState(() => _hideResolved = !_hideResolved),
+                  ),
                 ],
               ),
             ),
@@ -233,11 +249,14 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                   final matchesQuery = _query.isEmpty ||
                       i.title.toLowerCase().contains(_query) ||
                       i.description.toLowerCase().contains(_query);
-                  // Category filtering applies to the marketplace only.
                   final matchesCategory =
                       !isMarket || _activeCategories.contains(i.category);
                   final matchesScope = !_mineOnly || i.posterID == myId;
-                  return matchesQuery && matchesCategory && matchesScope;
+                  final matchesStatus = !_hideResolved || !i.isResolved;
+                  return matchesQuery &&
+                      matchesCategory &&
+                      matchesScope &&
+                      matchesStatus;
                 }).toList();
 
                 if (items.isEmpty) {
@@ -246,8 +265,8 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                         _mineOnly
                             ? "You haven't posted anything here yet."
                             : _filtersActive
-                                ? 'No items match the selected categories.'
-                                : 'No items found.',
+                            ? 'No items match the selected categories.'
+                            : 'No items found.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textMuted)),
                   );
@@ -260,7 +279,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                   crossAxisSpacing: 16,
                   childAspectRatio: 0.82,
                   children:
-                      items.map((i) => _itemCard(i, isMarket)).toList(),
+                  items.map((i) => _itemCard(i, isMarket)).toList(),
                 );
               },
             ),
@@ -280,7 +299,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
       borderRadius: BorderRadius.circular(AppRadii.pill),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.primary
@@ -302,7 +321,7 @@ class _ItemBoardViewState extends State<ItemBoardView> {
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color:
-                        selected ? AppColors.onAccent : AppColors.textDark)),
+                    selected ? AppColors.onAccent : AppColors.textDark)),
           ],
         ),
       ),
@@ -319,117 +338,152 @@ class _ItemBoardViewState extends State<ItemBoardView> {
         context,
         MaterialPageRoute(builder: (_) => ItemDetailScreen(item: item)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ItemImage(
-                    source: item.imageURL,
-                    fallbackIcon: isMarket
-                        ? Icons.shopping_bag_outlined
-                        : Icons.help_outline_rounded,
-                  ),
-                  if (isMarket)
-                    Positioned(
-                      top: 6,
-                      left: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(item.category.icon,
-                                size: 12, color: Colors.white),
-                            const SizedBox(width: 4),
-                            Text(item.category.label,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700)),
-                          ],
+      child: Opacity(
+        opacity: item.isResolved ? 0.72 : 1.0,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ItemImage(
+                      source: item.imageURL,
+                      fallbackIcon: isMarket
+                          ? Icons.shopping_bag_outlined
+                          : Icons.help_outline_rounded,
+                    ),
+                    if (isMarket && !item.isResolved)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(item.category.icon,
+                                  size: 12, color: Colors.white),
+                              const SizedBox(width: 4),
+                              Text(item.category.label,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700)),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  if (item.images.length > 1 || item.hasVideo)
-                    Positioned(
-                      top: 6,
-                      right: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                                item.hasVideo
-                                    ? Icons.videocam
-                                    : Icons.collections,
-                                size: 12,
-                                color: Colors.white),
-                            const SizedBox(width: 3),
-                            Text(
-                                '${item.images.length + item.videos.length}',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700)),
-                          ],
+                    if (item.isResolved)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: item.isSold
+                                ? AppColors.danger
+                                : AppColors.success,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            item.isSold ? 'SOLD' : 'CLAIMED',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                    if (item.images.length > 1 || item.hasVideo)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                  item.hasVideo
+                                      ? Icons.videocam
+                                      : Icons.collections,
+                                  size: 12,
+                                  color: Colors.white),
+                              const SizedBox(width: 3),
+                              Text(
+                                  '${item.images.length + item.videos.length}',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontWeight: FontWeight.w800, color: AppColors.textDark),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            isMarket && item.price != null
-                ? '₱${item.price!.toStringAsFixed(0)}'
-                : 'Lost & Found',
-            style: const TextStyle(
-                color: AppColors.primary, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          // Who posted this listing.
-          Row(
-            children: [
-              Icon(isMine ? Icons.person : Icons.person_outline,
-                  size: 13, color: AppColors.textMuted),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(isMine ? 'You' : posterName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textMuted)),
+            const SizedBox(height: 10),
+            Text(
+              item.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontWeight: FontWeight.w800, color: AppColors.textDark),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              item.isSold
+                  ? 'Sold'
+                  : item.isClaimed
+                  ? 'Claimed / Returned'
+                  : isMarket && item.price != null
+                  ? '₱${item.price!.toStringAsFixed(0)}'
+                  : 'Lost & Found',
+              style: TextStyle(
+                color: item.isResolved
+                    ? (item.isSold ? AppColors.danger : AppColors.success)
+                    : AppColors.primary,
+                fontWeight: FontWeight.w700,
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 6),
+            // Who posted this listing.
+            Row(
+              children: [
+                Icon(isMine ? Icons.person : Icons.person_outline,
+                    size: 13, color: AppColors.textMuted),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(isMine ? 'You' : posterName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted)),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

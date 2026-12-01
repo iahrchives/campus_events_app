@@ -19,7 +19,7 @@ class _QueuedOutgoingMessage {
   });
 }
 
-/// Mock store for private buyer↔seller conversations + admin broadcasts
+/// Mock store for private 1-on-1 student conversations + admin broadcasts
 /// (mirrors a Firestore `Conversations` collection scoped by participant ids).
 ///
 /// Extends [ChangeNotifier] so the nav-bar message badge and the inbox update
@@ -115,19 +115,24 @@ class ChatService extends ChangeNotifier {
   /// but enforced both ways so neither party can message the other.
   final Map<String, Set<String>> _blocked = {};
 
-  /// Returns the existing conversation between [buyerId] and [sellerId] about
-  /// [itemId], creating it on first message. The conversation is keyed so each
-  /// buyer↔seller↔item triple gets its own private thread.
+  /// Returns the single unified 1-on-1 conversation between [buyerId] and
+  /// [sellerId], creating it if none exists yet. Inserts an inline topic card
+  /// whenever the conversation switches to a different item so both students
+  /// can clearly see which listing is being discussed.
   Conversation openConversation({
     required String itemId,
     required String itemTitle,
     required String buyerId,
     required String sellerId,
   }) {
-    final id = '${itemId}_${buyerId}_$sellerId';
+    final participants = [buyerId, sellerId]..sort();
+    final id = 'chat_${participants[0]}_${participants[1]}';
+    var createdNew = false;
+
     final convo = _conversations.firstWhere(
           (c) => c.id == id,
       orElse: () {
+        createdNew = true;
         final created = Conversation(
           id: id,
           itemId: itemId,
@@ -136,14 +141,48 @@ class ChatService extends ChangeNotifier {
           sellerId: sellerId,
         );
         _conversations.add(created);
-        notifyListeners();
         return created;
       },
     );
+
+    final topicChanged = itemId.isNotEmpty && convo.itemId != itemId;
+    if (topicChanged && itemTitle.isNotEmpty) {
+      convo.itemId = itemId;
+      convo.itemTitle = itemTitle;
+    }
+
+    // Add an inline item-topic card at the start of the thread or whenever
+    // the discussion switches to a different listing.
+    final lastEntry = convo.messages.isEmpty ? null : convo.messages.last;
+    final alreadyShowingThisHeader =
+        lastEntry != null && lastEntry.contextItemId == itemId;
+
+    if (itemId.isNotEmpty &&
+        itemTitle.isNotEmpty &&
+        (createdNew || topicChanged) &&
+        !alreadyShowingThisHeader) {
+      final now = DateTime.now();
+      convo.messages.add(
+        ChatMessage(
+          id: 'ctx_${now.microsecondsSinceEpoch}',
+          senderId: buyerId,
+          text: itemTitle,
+          sentAt: now,
+          deliveredAt: now,
+          readAt: now,
+          contextItemId: itemId,
+          contextItemTitle: itemTitle,
+        ),
+      );
+      _publishMessages(convo);
+    }
+
     // Explicitly opening a thread brings it back into the contact list.
     final unhidden = _hiddenFor(buyerId).remove(id);
     final alsoUnhidden = _hiddenFor(sellerId).remove(id);
-    if (unhidden || alsoUnhidden) notifyListeners();
+    if (createdNew || topicChanged || unhidden || alsoUnhidden) {
+      notifyListeners();
+    }
     return convo;
   }
 
@@ -280,7 +319,6 @@ class ChatService extends ChangeNotifier {
 
   /// Sends [text] from [senderId]. If the device is offline, saves locally
   /// into the offline queue to be sent automatically upon reconnection.
-
   bool send(
       String conversationId,
       String senderId,
@@ -311,9 +349,7 @@ class ChatService extends ChangeNotifier {
       imageBytes: imageBytes,
       isQueued: offline,
       deliveredAt:
-      (!offline && PresenceService.instance.isOnline(recipient))
-          ? now
-          : null,
+      (!offline && PresenceService.instance.isOnline(recipient)) ? now : null,
     );
 
     convo.messages.add(msg);
@@ -369,6 +405,7 @@ class ChatService extends ChangeNotifier {
 
     final message = _messageById(convo, messageId);
     if (message == null ||
+        message.isContextHeader ||
         message.senderId != requesterUid ||
         message.deletedForEveryone ||
         message.deletedFor.contains(requesterUid) ||
@@ -401,6 +438,7 @@ class ChatService extends ChangeNotifier {
 
     final message = _messageById(convo, messageId);
     if (message == null ||
+        message.isContextHeader ||
         message.deletedForEveryone ||
         message.deletedFor.contains(uid)) {
       return false;
@@ -426,7 +464,11 @@ class ChatService extends ChangeNotifier {
     if (convo == null || !convo.includes(uid)) return false;
 
     final message = _messageById(convo, messageId);
-    if (message == null || message.deletedForEveryone) return false;
+    if (message == null ||
+        message.isContextHeader ||
+        message.deletedForEveryone) {
+      return false;
+    }
 
     message.deletedFor.add(uid);
     message.reactions.remove(uid);
@@ -445,7 +487,11 @@ class ChatService extends ChangeNotifier {
     if (convo == null || !convo.includes(requesterUid)) return false;
 
     final message = _messageById(convo, messageId);
-    if (message == null || message.senderId != requesterUid) return false;
+    if (message == null ||
+        message.isContextHeader ||
+        message.senderId != requesterUid) {
+      return false;
+    }
 
     message.deletedForEveryone = true;
     message.reactions.clear();
@@ -505,8 +551,10 @@ class ChatService extends ChangeNotifier {
   int unreadFor(String uid) {
     var count = 0;
     for (final c in conversationsFor(uid)) {
-      if (c.messages.isEmpty) continue;
-      final last = c.messages.last;
+      final realMessages =
+      c.messages.where((m) => !m.isContextHeader).toList();
+      if (realMessages.isEmpty) continue;
+      final last = realMessages.last;
       if (last.isQueued) continue;
       final seenAt = _lastRead['$uid:${c.id}'];
       if (last.senderId != uid &&
@@ -539,7 +587,8 @@ class ChatService extends ChangeNotifier {
     final convo = _byId(conversationId);
     if (convo != null) {
       for (final message in convo.messages) {
-        if (message.senderId == uid ||
+        if (message.isContextHeader ||
+            message.senderId == uid ||
             message.deletedForEveryone ||
             message.isQueued) {
           continue;
@@ -606,7 +655,8 @@ class ChatService extends ChangeNotifier {
       if (!convo.includes(uid)) continue;
       var changed = false;
       for (final message in convo.messages) {
-        if (message.senderId == uid ||
+        if (message.isContextHeader ||
+            message.senderId == uid ||
             message.deliveredAt != null ||
             message.isQueued) {
           continue;

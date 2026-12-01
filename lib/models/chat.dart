@@ -29,6 +29,14 @@ class ChatMessage {
   /// When the message was last edited.
   DateTime? editedAt;
 
+  /// Non-null when this entry represents an inline item-topic switch banner
+  /// (e.g. switching from a Marketplace listing to a Lost & Found item).
+  final String? contextItemId;
+  final String? contextItemTitle;
+
+  bool get isContextHeader =>
+      contextItemId != null && contextItemId!.isNotEmpty;
+
   ChatMessage({
     required this.id,
     required this.senderId,
@@ -43,6 +51,8 @@ class ChatMessage {
     this.readAt,
     this.isEdited = false,
     this.editedAt,
+    this.contextItemId,
+    this.contextItemTitle,
   })  : sentAt = sentAt ?? DateTime.now(),
         reactions = reactions ?? <String, String>{},
         deletedFor = deletedFor ?? <String>{};
@@ -56,12 +66,11 @@ class ChatMessage {
   }
 }
 
-/// A private 1-on-1 conversation about a marketplace listing. Only the two
-/// participants (buyer + seller) take part.
+/// A private 1-on-1 conversation between two students.
 class Conversation {
   final String id;
-  final String itemId;
-  final String itemTitle;
+  String itemId;
+  String itemTitle;
   final String buyerId;
   final String sellerId;
   final List<ChatMessage> messages;
